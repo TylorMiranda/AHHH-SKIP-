@@ -5,7 +5,7 @@ HEDR_VERSION, FORM_VERSION = 1.70, 44
 QUEST = 0x01000800                              # 01 = this plugin, after Skyrim.esm
 MQ101, OPENING_SCENE = 0x0003372B, 0x000BECD4   # Skyrim.esm
 ROLL_CALL, BOUND_IDLE = 0x000CD68E, 0x000B600A
-HOLD_BLACK, MASTER_SOUND = 0x000F756E, 0x000EB803
+HOLD_BLACK = 0x000F756E
 
 def sub(sig, data): return sig + struct.pack('<H', len(data)) + data
 def z(s): return s.encode() + b'\0'
@@ -16,7 +16,7 @@ def grup(sig, body): return b'GRUP' + struct.pack('<I4sIII', len(body) + 24, sig
 def obj(name, fid): return w(name) + struct.pack('<BBHhI', 1, 1, 0, -1, fid)
 
 props = [obj('MQ101', MQ101), obj('OpeningScene', OPENING_SCENE), obj('RollCall', ROLL_CALL),
-         obj('BoundIdle', BOUND_IDLE), obj('HoldBlack', HOLD_BLACK), obj('MasterSound', MASTER_SOUND)]
+         obj('BoundIdle', BOUND_IDLE), obj('HoldBlack', HOLD_BLACK)]
 vmad = (struct.pack('<HHH', 5, 2, 1) + w('ESHI_Controller') + struct.pack('<BH', 0, len(props))
         + b''.join(props) + struct.pack('<bH', 2, 0) + w('') + struct.pack('<H', 0))
 quest = (sub(b'EDID', z('ESHI_ControllerQuest')) + sub(b'VMAD', vmad) + sub(b'FULL', z('AHHH SKIP!'))

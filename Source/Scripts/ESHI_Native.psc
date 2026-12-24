@@ -4,7 +4,8 @@ Scriptname ESHI_Native Hidden
 Function ShowPrompt(String asText) Global Native
 Function HidePrompt() Global Native
 Function BeginPassOut(Float afSeconds) Global Native
-Function EndPassOut() Global Native
+; Straightens the view and brings the sound back over the given time.
+Function EndPassOut(Float afSeconds) Global Native
 ; Cuts lines and timers that end before the given phase. Memory only. Returns how many were cut.
 Int Function ShortenScene(Scene akScene, Int aiFirstKeptPhase) Global Native
 Function RestoreScene() Global Native

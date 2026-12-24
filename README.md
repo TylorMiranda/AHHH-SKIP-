@@ -35,12 +35,12 @@ Want to enjoy the carriage ride? Do absolutely nothing.
 
 ## Status
 
-v0.2.0 is the first full test build. Nothing in it has been confirmed in game yet.
+v0.3.0 is a full test build. Nothing in it has been confirmed in game yet.
 
 | Part | Status |
 |---|---|
 | Skip offered after Ralof's line, bottom right | Built, untested |
-| Enter key | Built, untested |
+| Enter key or clicking the prompt | Built, untested |
 | Passing out: view tips down, screen and sound fade | Built, untested |
 | Moving to the plaza and up to "Who... are you?" | Built, untested |
 

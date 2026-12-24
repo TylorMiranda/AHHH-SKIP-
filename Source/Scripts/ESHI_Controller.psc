@@ -13,14 +13,20 @@ Idle Property BoundIdle Auto
 {OffsetBoundStandingStart, Skyrim.esm 000B600A}
 ImageSpaceModifier Property HoldBlack Auto
 {FadeToBlackHoldImod, Skyrim.esm 000F756E}
-SoundCategory Property MasterSound Auto
-{Skyrim.esm 000EB803}
 
 Bool Property EnableSkip = True Auto
 Bool Property EnableDebugMessages = False Auto
 Int Property MainEnterKey = 28 Auto
 Int Property NumpadEnterKey = 156 Auto
 Float Property PassOutSeconds = 2.5 Auto
+
+Float Property BlackSeconds = 2.0 Auto
+{Shortest time spent fully black.}
+Float Property RollCallLimit = 6.0 Auto
+{The player wakes after this long even if the roll call has not caught up.}
+
+Int GroupsPlaced = 0
+Bool PlayerPlaced = False
 
 Bool Property SkipArmed = False Auto
 Bool Property PromptShown = False Auto
@@ -31,10 +37,8 @@ Int Property RalofLineAction = 15 AutoReadOnly
 ; MQ101 sets 15 when the carts start moving and 20 at Helgen's gate.
 Int Property StageCartMoving = 15 AutoReadOnly
 Int Property StageAtGate = 20 AutoReadOnly
-; Roll call phases: 8 Lokir runs, 11 he is dead, 13 "You there. Step forward.",
-; 14 the player walks up, 15 "Who... are you?".
-Int Property PhaseLokirRuns = 8 AutoReadOnly
-Int Property PhaseStepForward = 13 AutoReadOnly
+; Roll call phases: 11 waits for Lokir's death, 14 the player walks up, 15 "Who... are you?".
+Int Property PhaseLokirDies = 11 AutoReadOnly
 Int Property PhaseWalkUp = 14 AutoReadOnly
 Int Property PhaseWhoAreYou = 15 AutoReadOnly
 
@@ -67,6 +71,8 @@ Function Arm()
 	SkipArmed = True
 	RegisterForKey(MainEnterKey)
 	RegisterForKey(NumpadEnterKey)
+	RegisterForModEvent("ESHI_SkipClicked", "OnSkipClicked")
+	RegisterForModEvent("ESHI_Place", "OnPlace")
 	ESHI_Native.ShowPrompt("[Enter]  Skip")
 	PromptShown = True
 	Report("Skip armed")
@@ -77,22 +83,31 @@ Function Disarm()
 		SkipArmed = False
 		UnregisterForKey(MainEnterKey)
 		UnregisterForKey(NumpadEnterKey)
+		UnregisterForModEvent("ESHI_SkipClicked")
 		ESHI_Native.HidePrompt()
 		Report("Skip disarmed")
 	EndIf
 EndFunction
 
 Event OnKeyDown(Int KeyCode)
+	If KeyCode == MainEnterKey || KeyCode == NumpadEnterKey
+		RequestSkip()
+	EndIf
+EndEvent
+
+Event OnSkipClicked(String asEvent, String asArg, Float afArg, Form akSender)
+	RequestSkip()
+EndEvent
+
+Function RequestSkip()
 	If !SkipArmed || SkipRequested || Utility.IsInMenuMode()
 		Return
 	EndIf
-	If KeyCode == MainEnterKey || KeyCode == NumpadEnterKey
-		SkipRequested = True
-		Disarm()
-		Report("Skip requested")
-		RunSkip()
-	EndIf
-EndEvent
+	SkipRequested = True
+	Disarm()
+	Report("Skip requested")
+	RunSkip()
+EndFunction
 
 Function RunSkip()
 	QF_MQ101_0003372B Intro = MQ101 as QF_MQ101_0003372B
@@ -101,28 +116,30 @@ Function RunSkip()
 		Return
 	EndIf
 
-	PassOut()
-	Report("Black, moving to the plaza")
-	RunRideStages(Intro)
-	MoveToPlaza(Intro)
-	Report("At the plaza")
-	RunRollCall(Intro)
-	Stop()
-EndFunction
-
-Function PassOut()
+	; The ride is wound up while the view goes down, so none of it adds to the black.
+	Float Started = Utility.GetCurrentRealTime()
 	Game.DisablePlayerControls(True, True, True, True, True, True, True, True)
 	ESHI_Native.BeginPassOut(PassOutSeconds)
 	Game.FadeOutGame(True, True, PassOutSeconds * 0.3, PassOutSeconds * 0.6)
-	Int i = 9
-	While i >= 0
-		Utility.Wait(PassOutSeconds / 10.0)
-		MasterSound.SetVolume(i / 10.0)
-		i -= 1
-	EndWhile
+	Utility.Wait(PassOutSeconds * 0.5)
+	RunRideStages(Intro)
+	Float Left = PassOutSeconds - (Utility.GetCurrentRealTime() - Started)
+	If Left > 0.0
+		Utility.Wait(Left)
+	EndIf
 	; Stays black through a loading screen, which cancels the normal fade.
 	HoldBlack.Apply()
-	Utility.Wait(0.2)
+
+	Float BlackAt = Utility.GetCurrentRealTime()
+	MoveToPlaza(Intro)
+	Report("At the plaza after " + (Utility.GetCurrentRealTime() - BlackAt) + "s")
+	; Any extra black goes here. Once the roll call starts, his line is on its way.
+	Left = BlackSeconds - (Utility.GetCurrentRealTime() - BlackAt)
+	If Left > 0.0
+		Utility.Wait(Left)
+	EndIf
+	RunRollCall(Intro, BlackAt)
+	Stop()
 EndFunction
 
 ; The stages the ride would have set on the way in, in order, so each one's own setup runs.
@@ -143,52 +160,106 @@ Function RunRideStages(QF_MQ101_0003372B Intro)
 	Sound.StopInstance((MQ101 as MQ101QuestScript).CartSoundInstanceID)
 EndFunction
 
+; Everyone is placed at the same time, in groups, while the player is on the way.
 Function MoveToPlaza(QF_MQ101_0003372B Intro)
+	GroupsPlaced = 0
+	PlayerPlaced = False
 	Actor Player = Game.GetPlayer()
 	Player.SetVehicle(None)
-	Player.MoveTo(Intro.PlayerMarker5)
-	Float Waited = 0.0
-	While !Player.Is3DLoaded() && Waited < 20.0
-		Utility.Wait(0.25)
-		Waited += 0.25
+	Int i = 0
+	While i < 4
+		SendModEvent("ESHI_Place", "", i)
+		i += 1
 	EndWhile
+
+	Player.MoveTo(Intro.PlayerMarker5)
+	WaitFor3D(Player, 20.0)
 	HoldBlack.Apply()
-	Debug.SendAnimationEvent(Player, "IdleForceDefaultState")
+	PlayerPlaced = True
 
-	; Horses and carts, parked where the ride ends.
-	Park(Intro.Alias_CartHorse1, Intro.CartHorse1Marker5)
-	Park(Intro.Alias_CartHorse2, Intro.CartHorse2Marker5)
-	Intro.Alias_Cart1.TryToMoveTo(Intro.Cart1Marker5)
-	Intro.Alias_Cart2.TryToMoveTo(Intro.Cart2Marker5)
-
-	Reseat(Intro.Alias_GeneralTullius, Intro.TulliusMarker5, False)
-	Reseat(Intro.Alias_Hadvar, Intro.HadvarMarker5, False)
-	Reseat(Intro.Alias_ImperialSoldierFort01, Intro.FortGuard1Marker5, False)
-	Reseat(Intro.Alias_ImperialSoldier01, Intro.Guard1Marker5, False)
-	Reseat(Intro.Alias_ImperialSoldier02, Intro.Guard2Marker5, False)
-	Reseat(Intro.Alias_Ulfric, Intro.UlfricMarker5, True)
-	If Intro.RalofMarker5
-		Reseat(Intro.Alias_Ralof, Intro.RalofMarker5, True)
-	Else
-		Reseat(Intro.Alias_Ralof, Intro.UlfricMarker5, True, 70.0)
+	Float Waited = 0.0
+	While GroupsPlaced < 4 && Waited < 4.0
+		Utility.Wait(0.05)
+		Waited += 0.05
+	EndWhile
+	If GroupsPlaced < 4
+		Report("Only " + GroupsPlaced + " of 4 groups placed in time")
 	EndIf
-	Reseat(Intro.Alias_Prisoner01, Intro.PrisonerMarker5, True)
-	Reseat(Intro.Alias_StormcloakPrisoner01, Intro.Son1Marker5, True)
-	Reseat(Intro.Alias_StormcloakPrisoner02, Intro.Son2Marker5, True)
-	Reseat(Intro.Alias_StormcloakPrisoner03, Intro.Son3Marker5, True)
-	Reseat(Intro.Alias_StormcloakPrisoner04, Intro.Son4Marker5, True)
-	Utility.Wait(1.0)
 
-	Freeze(Intro.Alias_Cart1)
-	Freeze(Intro.Alias_Cart2)
-	Bind(Intro.Alias_Ulfric)
-	Bind(Intro.Alias_Ralof)
-	Bind(Intro.Alias_Prisoner01)
-	Bind(Intro.Alias_StormcloakPrisoner01)
-	Bind(Intro.Alias_StormcloakPrisoner02)
-	Bind(Intro.Alias_StormcloakPrisoner03)
-	Bind(Intro.Alias_StormcloakPrisoner04)
+	; Out of the cart seat for certain before the walk to Hadvar.
+	Debug.SendAnimationEvent(Player, "IdleForceDefaultState")
+	i = 0
+	While Player.GetSitState() != 0 && i < 5
+		Player.SetVehicle(None)
+		Debug.SendAnimationEvent(Player, "IdleForceDefaultState")
+		Utility.Wait(0.1)
+		i += 1
+	EndWhile
+	If Player.GetSitState() != 0
+		Report("Player still reads as seated: " + Player.GetSitState())
+	EndIf
 	Player.PlayIdle(BoundIdle)
+EndFunction
+
+Event OnPlace(String asEvent, String asArg, Float afGroup, Form akSender)
+	QF_MQ101_0003372B Intro = MQ101 as QF_MQ101_0003372B
+	Int Group = afGroup as Int
+	If Group == 0
+		Park(Intro.Alias_CartHorse1, Intro.CartHorse1Marker5, Intro.Alias_Cart1, Intro.Cart1Marker5)
+		Park(Intro.Alias_CartHorse2, Intro.CartHorse2Marker5, Intro.Alias_Cart2, Intro.Cart2Marker5)
+		Reseat(Intro.Alias_Hadvar, Intro.HadvarMarker5, False)
+	ElseIf Group == 1
+		Reseat(Intro.Alias_GeneralTullius, Intro.TulliusMarker5, False)
+		Reseat(Intro.Alias_ImperialSoldierFort01, Intro.FortGuard1Marker5, False)
+		Reseat(Intro.Alias_ImperialSoldier01, Intro.Guard1Marker5, False)
+		Reseat(Intro.Alias_ImperialSoldier02, Intro.Guard2Marker5, False)
+	ElseIf Group == 2
+		Reseat(Intro.Alias_Ulfric, Intro.UlfricMarker5, True)
+		If Intro.RalofMarker5
+			Reseat(Intro.Alias_Ralof, Intro.RalofMarker5, True)
+		Else
+			Reseat(Intro.Alias_Ralof, Intro.UlfricMarker5, True, 70.0)
+		EndIf
+		Reseat(Intro.Alias_Prisoner01, Intro.PrisonerMarker5, True)
+	Else
+		Reseat(Intro.Alias_StormcloakPrisoner01, Intro.Son1Marker5, True)
+		Reseat(Intro.Alias_StormcloakPrisoner02, Intro.Son2Marker5, True)
+		Reseat(Intro.Alias_StormcloakPrisoner03, Intro.Son3Marker5, True)
+		Reseat(Intro.Alias_StormcloakPrisoner04, Intro.Son4Marker5, True)
+	EndIf
+
+	Float Waited = 0.0
+	While !PlayerPlaced && Waited < 20.0
+		Utility.Wait(0.05)
+		Waited += 0.05
+	EndWhile
+
+	If Group == 0
+		CheckCart(Intro.Alias_Cart1, Intro.Cart1Marker5)
+		CheckCart(Intro.Alias_Cart2, Intro.Cart2Marker5)
+		Check(Intro.Alias_Hadvar, Intro.HadvarMarker5, False)
+	ElseIf Group == 1
+		Check(Intro.Alias_GeneralTullius, Intro.TulliusMarker5, False)
+		Check(Intro.Alias_ImperialSoldierFort01, Intro.FortGuard1Marker5, False)
+	ElseIf Group == 2
+		Check(Intro.Alias_Ulfric, Intro.UlfricMarker5, True)
+		Check(Intro.Alias_Ralof, Intro.UlfricMarker5, True)
+		Check(Intro.Alias_Prisoner01, Intro.PrisonerMarker5, True)
+	Else
+		Check(Intro.Alias_StormcloakPrisoner01, Intro.Son1Marker5, True)
+		Check(Intro.Alias_StormcloakPrisoner02, Intro.Son2Marker5, True)
+		Check(Intro.Alias_StormcloakPrisoner03, Intro.Son3Marker5, True)
+		Check(Intro.Alias_StormcloakPrisoner04, Intro.Son4Marker5, True)
+	EndIf
+	GroupsPlaced += 1
+EndEvent
+
+Function WaitFor3D(ObjectReference akRef, Float afLimit)
+	Float Waited = 0.0
+	While !akRef.Is3DLoaded() && Waited < afLimit
+		Utility.Wait(0.05)
+		Waited += 0.05
+	EndWhile
 EndFunction
 
 ; Taking an actor out and back clears the seat, the horse and the pose in one go.
@@ -203,29 +274,45 @@ Function Reseat(ReferenceAlias akAlias, ObjectReference akMarker, Bool abWasSeat
 	EndIf
 	Who.Disable()
 	Who.MoveTo(akMarker, afOffset)
-	Who.Enable()
+	Who.EnableNoWait()
 	; MQ101 sets this when an actor has left the cart. Their walking packages check it.
 	Who.SetActorValue("Variable01", 1.0)
-	Who.EvaluatePackage()
 EndFunction
 
-Function Park(ReferenceAlias akHorse, ObjectReference akMarker)
-	If akHorse.TryToMoveTo(akMarker)
+; Confirms the actor really is there and standing, and does it over if not.
+Function Check(ReferenceAlias akAlias, ObjectReference akMarker, Bool abBound)
+	Actor Who = akAlias.GetActorRef()
+	If !Who || !akMarker
+		Return
+	EndIf
+	WaitFor3D(Who, 1.0)
+	If Who.IsDisabled() || Who.GetSitState() != 0 || Who.GetDistance(akMarker) > 600.0
+		Report("Placing again: " + akAlias)
+		Reseat(akAlias, akMarker, abBound)
+		WaitFor3D(Who, 1.0)
+	EndIf
+	If abBound
+		Who.PlayIdle(BoundIdle)
+	EndIf
+EndFunction
+
+Function Park(ReferenceAlias akHorse, ObjectReference akHorseMarker, ReferenceAlias akCart, ObjectReference akCartMarker)
+	If akHorse.TryToMoveTo(akHorseMarker)
 		akHorse.GetActorRef().SetDontMove(True)
 	EndIf
+	akCart.TryToMoveTo(akCartMarker)
 EndFunction
 
-Function Freeze(ReferenceAlias akCart)
+Function CheckCart(ReferenceAlias akCart, ObjectReference akMarker)
 	ObjectReference Cart = akCart.GetReference()
-	If Cart && Cart.Is3DLoaded()
-		Cart.SetMotionType(Cart.Motion_Keyframed)
-	EndIf
-EndFunction
-
-Function Bind(ReferenceAlias akAlias)
-	Actor Who = akAlias.GetActorRef()
-	If Who && Who.Is3DLoaded()
-		Who.PlayIdle(BoundIdle)
+	If Cart
+		WaitFor3D(Cart, 1.0)
+		If Cart.GetDistance(akMarker) > 150.0
+			Cart.MoveTo(akMarker)
+		EndIf
+		If Cart.Is3DLoaded()
+			Cart.SetMotionType(Cart.Motion_Keyframed)
+		EndIf
 	EndIf
 EndFunction
 
@@ -236,75 +323,59 @@ Function Settle(ReferenceAlias akAlias)
 	EndIf
 EndFunction
 
-Function RunRollCall(QF_MQ101_0003372B Intro)
-	Report("Lines and timers cut: " + ESHI_Native.ShortenScene(RollCall, PhaseStepForward))
+Function RunRollCall(QF_MQ101_0003372B Intro, Float afBlackAt)
+	Report("Roll call cut, changes: " + ESHI_Native.ShortenScene(RollCall, PhaseWalkUp))
 	MQ101.SetStage(70)
 
-	Bool LokirSent = False
-	Bool Settled = False
-	Bool Awake = False
-	Float Waited = 0.0
-	Float LokirWait = 0.0
-	Int LastPhase = -2
 	Actor Lokir = Intro.Alias_Prisoner01.GetActorRef()
+	Bool Awake = False
+	Float Began = Utility.GetCurrentRealTime()
+	Float Passed = 0.0
+	Int LastPhase = -2
 	Int Phase = ESHI_Native.GetScenePhase(RollCall)
-	While Phase <= PhaseWhoAreYou && Waited < 60.0 && !MQ101.GetStageDone(75)
-		; Repeated in case a save made during the skip was loaded, which drops the cut.
-		ESHI_Native.ShortenScene(RollCall, PhaseStepForward)
+	While Phase <= PhaseWhoAreYou && Passed < 60.0 && !MQ101.GetStageDone(75)
+		If Phase < PhaseWalkUp
+			; Repeated in case a save made during the skip was loaded, which drops the cut.
+			ESHI_Native.ShortenScene(RollCall, PhaseWalkUp)
+		EndIf
 		If Phase != LastPhase
-			Report("Roll call phase " + Phase)
+			Report("Roll call phase " + Phase + " at " + Passed + "s")
 			LastPhase = Phase
 		EndIf
-		If Phase >= PhaseLokirRuns && Phase < PhaseStepForward
-			; Lokir's own run ends in his death. Put him at the end of it.
-			If !LokirSent
-				LokirSent = True
-				Lokir.MoveToPackageLocation()
-			EndIf
-			LokirWait += 0.1
-			If LokirWait > 5.0 && !Lokir.IsDead()
-				Report("Lokir did not finish his run, ending it")
-				Lokir.Kill()
-			EndIf
+		If Phase == PhaseLokirDies && !Lokir.IsDead()
+			; His run ends in his death. Put him at the end of it.
+			Lokir.MoveToPackageLocation()
+			Lokir.Kill()
 		EndIf
-		If Phase >= PhaseStepForward && !Settled
-			Settled = True
+		If !Awake && (Phase >= PhaseWalkUp || Passed > RollCallLimit)
+			Awake = True
 			Settle(Intro.Alias_Ulfric)
 			Settle(Intro.Alias_Ralof)
 			Settle(Intro.Alias_StormcloakPrisoner01)
 			Settle(Intro.Alias_StormcloakPrisoner02)
 			Settle(Intro.Alias_StormcloakPrisoner04)
+			WakeUp(afBlackAt)
 		EndIf
-		If Phase >= PhaseWalkUp && !Awake
-			Awake = True
-			WakeUp()
-		EndIf
-		Utility.Wait(0.1)
-		Waited += 0.1
+		Utility.Wait(0.05)
+		Passed = Utility.GetCurrentRealTime() - Began
 		Phase = ESHI_Native.GetScenePhase(RollCall)
 	EndWhile
 
 	ESHI_Native.RestoreScene()
 	If !Awake
-		Report("Roll call stalled at phase " + LastPhase)
-		WakeUp()
+		WakeUp(afBlackAt)
 	EndIf
-	Report("Skip finished")
+	Report("Skip finished at phase " + LastPhase)
 EndFunction
 
-Function WakeUp()
-	ESHI_Native.EndPassOut()
+Function WakeUp(Float afBlackAt)
+	Report("Waking after " + (Utility.GetCurrentRealTime() - afBlackAt) + "s black")
 	; Make sure the normal fade is black before the hold is lifted, then bring both back.
 	Game.FadeOutGame(True, True, 0.0, 0.01)
 	Utility.Wait(0.05)
+	ESHI_Native.EndPassOut(1.2)
 	HoldBlack.Remove()
 	Game.FadeOutGame(False, True, 0.0, 1.5)
-	Int i = 1
-	While i <= 10
-		MasterSound.SetVolume(i / 10.0)
-		Utility.Wait(0.08)
-		i += 1
-	EndWhile
 EndFunction
 
 Function Report(String asText)
