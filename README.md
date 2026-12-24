@@ -37,12 +37,21 @@ Want to enjoy the carriage ride? Do absolutely nothing.
 
 | Part | Status |
 |---|---|
-| Detecting the end of Ralof's line | Proven in an earlier prototype, being rebuilt |
-| Enter key | Proven in an earlier prototype, being rebuilt |
+| Detecting the end of Ralof's line | Rebuilt, not tested in game yet |
+| Enter key | Rebuilt, not tested in game yet |
 | Transition to character creation | Not built |
 | Audio and screen fade | Not built |
 
 Developed on Skyrim SE/AE 1.6.1170 with SKSE 2.2.6. Other versions are untested.
+
+## Building
+
+- `python tools/build_plugin.py` writes `AHH_SKIP.esp`.
+- Compile `Source/Scripts/ESHI_Controller.psc` with any Papyrus compiler, using the vanilla
+  and SKSE script sources as headers. v0.1.0 used
+  [papyrus-compiler](https://github.com/russo-2025/papyrus-compiler).
+
+The mod reads MQ101 and its opening scene. It does not edit any vanilla record.
 
 ## License
 
