@@ -15,8 +15,8 @@ there comes a point when you just want to get on with it.
 AHHH SKIP! adds a simple, optional skip to Skyrim's original carriage ride.
 
 Once Ralof finishes his opening line, a small skip prompt appears in the bottom-right
-corner of your screen. Press Enter or select Skip. The screen fades to black, the audio
-fades away, and you return just in time to hear Hadvar ask:
+corner of your screen. Press Enter or select Skip. You pass out: the view tips
+down as the screen fades to black and the audio fades away. You return just in time to hear Hadvar ask:
 
 "Who... are you?"
 
@@ -35,14 +35,17 @@ Want to enjoy the carriage ride? Do absolutely nothing.
 
 ## Status
 
+v0.2.0 is the first full test build. Nothing in it has been confirmed in game yet.
+
 | Part | Status |
 |---|---|
-| Detecting the end of Ralof's line | Rebuilt, not tested in game yet |
-| Enter key | Rebuilt, not tested in game yet |
-| Transition to character creation | Not built |
-| Audio and screen fade | Not built |
+| Skip offered after Ralof's line, bottom right | Built, untested |
+| Enter key | Built, untested |
+| Passing out: view tips down, screen and sound fade | Built, untested |
+| Moving to the plaza and up to "Who... are you?" | Built, untested |
 
-Developed on Skyrim SE/AE 1.6.1170 with SKSE 2.2.6. Other versions are untested.
+Developed on Skyrim SE/AE 1.6.1170 with SKSE 2.2.6 and Address Library.
+Not compatible with other mods that change the intro, by design.
 
 ## Building
 
@@ -51,7 +54,10 @@ Developed on Skyrim SE/AE 1.6.1170 with SKSE 2.2.6. Other versions are untested.
   and SKSE script sources as headers. v0.1.0 used
   [papyrus-compiler](https://github.com/russo-2025/papyrus-compiler).
 
-The mod reads MQ101 and its opening scene. It does not edit any vanilla record.
+- `AHHHSkip.dll` is built with xmake by GitHub Actions.
+
+No vanilla record is edited. If you skip, the plugin shortens Bethesda's roll-call scene in
+memory and puts it back afterwards. If you don't, the original intro plays untouched.
 
 ## License
 

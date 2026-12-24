@@ -1,0 +1,53 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            C:\Users\runneradmin\AppData\Local\.xmake\packages
+          key: xmake-${{ runner.os }}-${{ hashFiles('xmake.lua', 'lib/commonlibsse-ng/xmake.lua') }}
+
+      - name: Configure
+        run: xmake config -y -m releasedbg --skyrim_vr=n
+
+      - name: Build
+        run: xmake build -y AHHHSkip
+
+      - name: Package for MO2
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package/SKSE/Plugins, package/Scripts, package/Source/Scripts | Out-Null
+          Get-ChildItem -Recurse build -Include AHHHSkip.dll | Select-Object -First 1 | Copy-Item -Destination package/SKSE/Plugins
+          if (-not (Test-Path package/SKSE/Plugins/AHHHSkip.dll)) { throw "no DLL built" }
+          Copy-Item dist/AHH_SKIP.esp package
+          Copy-Item dist/Scripts/*.pex package/Scripts
+          Copy-Item Source/Scripts/*.psc package/Source/Scripts
+          Compress-Archive -Path package/* -DestinationPath AHHH-SKIP.zip
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: AHHH SKIP! (latest build)
+          body: "Automatic test build from ${{ github.sha }}. Install AHHH-SKIP.zip with MO2."
+          prerelease: true
+          files: AHHH-SKIP.zip

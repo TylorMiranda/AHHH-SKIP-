@@ -1,9 +1,10 @@
 # Compiled Papyrus and release archives
 *.pex
+!dist/Scripts/*.pex
 *.zip
 *.7z
-dist/
 build/
+.xmake/
 
 # Creation Kit and xEdit leftovers
 *.bak
