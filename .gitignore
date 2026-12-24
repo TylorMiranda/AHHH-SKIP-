@@ -1,0 +1,27 @@
+# Compiled Papyrus and release archives
+*.pex
+*.zip
+*.7z
+dist/
+build/
+
+# Creation Kit and xEdit leftovers
+*.bak
+*.tes
+*.esp.save.*
+Backup/
+SSEEdit Backups/
+SSEEdit Cache/
+CreationKit*.ini
+Logs/
+
+# Bethesda's files stay out of this repo
+reference/
+*.esm
+*.bsa
+
+# OS and editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
